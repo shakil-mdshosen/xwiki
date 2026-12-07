@@ -188,10 +188,8 @@ def initials(name):
 
 @app.template_filter("asdt")
 def asdt(value):
-    """ISO string for a datetime (MariaDB) or a timestamp string (SQLite aggregates)."""
-    if isinstance(value, datetime):
-        return value.isoformat()
-    return str(value or "").replace(" ", "T")
+    """ISO string for a datetime from MariaDB."""
+    return value.isoformat() if isinstance(value, datetime) else str(value or "").replace(" ", "T")
 
 
 @app.template_filter("dayname")

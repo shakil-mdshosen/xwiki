@@ -16,7 +16,7 @@ xwiki follows Wikimedia's global [RecentChanges stream](https://stream.wikimedia
 |---|---|
 | `consumer.py` | Continuous job. Reads the RecentChanges stream, stores events by tracked accounts, saves its stream position every few seconds so it resumes after a restart, and writes a heartbeat. |
 | `app.py` | Flask web app. Wikimedia OAuth 2.0 sign-in, access list with viewer and admin roles, the feed and admin pages. |
-| `db.py` | ToolsDB access. Creates the database and tables on start-up. |
+| `db.py` | MariaDB (ToolsDB) access. Creates the database and tables on start-up. |
 
 ## Deploy on Toolforge
 
@@ -84,10 +84,14 @@ curl https://xwiki.toolforge.org/healthz   # {"state": "live", ...}
 
 ## Local development
 
+Needs a local MariaDB (10.5 or newer) with a user that can create the database.
+
 ```bash
 pip install -r requirements.txt
-XWIKI_SQLITE=xwiki.db XWIKI_DEV=1 python consumer.py   # in one terminal
-XWIKI_SQLITE=xwiki.db XWIKI_DEV=1 XWIKI_ADMINS=YourName python app.py
+export TOOLSDB_HOST=127.0.0.1 TOOL_TOOLSDB_USER=xwiki TOOL_TOOLSDB_PASSWORD=secret TOOLSDB_DATABASE=xwiki
+export XWIKI_DEV=1 XWIKI_ADMINS=YourName
+python consumer.py   # in one terminal
+python app.py        # in another
 ```
 
 With `XWIKI_DEV=1`, sign in without OAuth at `http://127.0.0.1:8000/dev-login?user=YourName`. Never set it in production.
