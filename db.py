@@ -8,7 +8,11 @@ import configparser
 import os
 from contextlib import contextmanager
 
-import pymysql
+# PyMySQL reads the OS user at import time; Toolforge containers have none, which
+# newer Pythons turn into an OSError. Any value works: credentials are passed explicitly.
+os.environ.setdefault("USER", "xwiki")
+
+import pymysql  # noqa: E402
 
 SCHEMA = [
     """CREATE TABLE IF NOT EXISTS events (
