@@ -266,6 +266,10 @@ select { padding-right: 28px; appearance: none; background-image: url("data:imag
 .row-actions form { display: inline-block; margin-left: 4px; }
 .role { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); }
 .role.admin { background: var(--primary-soft); border-color: transparent; color: var(--primary); }
+.role.superadmin { background: var(--log-soft); border-color: transparent; color: var(--log); }
+.roles-help { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--border); display: grid; gap: 10px; font-size: 12.5px; }
+.roles-help dt { margin: 0; }
+.roles-help dd { margin: 4px 0 0; color: var(--muted); }
 
 /* ---------- empty + auth */
 .empty { text-align: center; padding: 56px 24px; }

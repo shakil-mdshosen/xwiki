@@ -21,7 +21,7 @@
     </a>
     <nav class="tabs" aria-label="Main">
       <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' }}">Activity</a>
-      {% if role == 'admin' %}
+      {% if is_admin %}
       <a href="{{ url_for('tracked_users') }}" class="{{ 'active' if request.endpoint == 'tracked_users' }}">Tracked users</a>
       <a href="{{ url_for('access') }}" class="{{ 'active' if request.endpoint == 'access' }}">Access</a>
       {% endif %}
@@ -36,7 +36,7 @@
         <div class="menu-pop">
           <div class="menu-head">
             <div class="menu-user">{{ user }}</div>
-            <div class="muted small">{{ 'Administrator' if role == 'admin' else 'Viewer' }}</div>
+            <div class="muted small">{{ ROLE_NAMES[role] }}</div>
           </div>
           <a href="https://meta.wikimedia.org/wiki/Special:CentralAuth/{{ user|wikilink }}" target="_blank" rel="noopener">Global account ↗</a>
           <form method="post" action="{{ url_for('logout') }}">

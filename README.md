@@ -7,6 +7,7 @@ xwiki follows Wikimedia's global [RecentChanges stream](https://stream.wikimedia
 - **Activity feed** grouped by day, with diff, history, log and contributions links, byte changes and relative times
 - **Filters** by account, wiki, type, date range and text in titles or edit summaries
 - **Stream health** indicator, so you can see at a glance whether events are being recorded
+- **Three roles**: super admin, admin and viewer (see [Roles](#roles))
 - **Admin pages** to manage tracked accounts (names are checked against global accounts) and who can sign in
 - Light and dark themes, works on phones, and loads nothing from outside Toolforge
 
@@ -15,7 +16,7 @@ xwiki follows Wikimedia's global [RecentChanges stream](https://stream.wikimedia
 | Part | What it does |
 |---|---|
 | `consumer.py` | Continuous job. Reads the RecentChanges stream, stores events by tracked accounts, saves its stream position every few seconds so it resumes after a restart, and writes a heartbeat. |
-| `app.py` | Flask web app. Wikimedia OAuth 2.0 sign-in, access list with viewer and admin roles, the feed and admin pages. |
+| `app.py` | Flask web app. Wikimedia OAuth 2.0 sign-in, access list with super admin, admin and viewer roles, the feed and admin pages. |
 | `db.py` | MariaDB (ToolsDB) access. Creates the database and tables on start-up. |
 
 ## Deploy on Toolforge
@@ -40,7 +41,7 @@ become xwiki
 toolforge envvars create FLASK_SECRET_KEY "$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 toolforge envvars create OAUTH_CLIENT_ID        # paste the client ID when prompted
 toolforge envvars create OAUTH_CLIENT_SECRET    # paste the secret when prompted
-toolforge envvars create XWIKI_ADMINS MdsShakil # comma-separated; these accounts become admins
+toolforge envvars create XWIKI_SUPERADMINS MdsShakil # comma-separated super admins
 ```
 
 ### 3. Build and start
@@ -71,13 +72,24 @@ toolforge webservice logs -f
 curl https://xwiki.toolforge.org/healthz   # {"state": "live", ...}
 ```
 
+## Roles
+
+| | Viewer | Admin | Super admin |
+|---|:-:|:-:|:-:|
+| See the activity feed | ✓ | ✓ | ✓ |
+| Add and remove tracked accounts | | ✓ | ✓ |
+| Add and remove viewers | | ✓ | ✓ |
+| Add, remove, promote and demote admins | | | ✓ |
+
+Super admins come only from `XWIKI_SUPERADMINS`, so they can't be removed or demoted from the web. Nobody can change their own access.
+
 ## Configuration
 
 | Variable | Required | Purpose |
 |---|---|---|
 | `FLASK_SECRET_KEY` | yes | Signs sessions. Must be fixed and shared by all web workers. |
 | `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET` | yes | Meta-Wiki OAuth 2.0 client. |
-| `XWIKI_ADMINS` | first run | Usernames granted admin on start-up. Add others from the **Access** page. |
+| `XWIKI_SUPERADMINS` | yes | Comma-separated super admins. They add everyone else from the **Access** page. |
 | `OAUTH_REDIRECT_URI` | no | Overrides the callback URL if it differs from `https://<host>/oauth/callback`. |
 | `TOOLSDB_DATABASE` | no | Defaults to `<TOOL_TOOLSDB_USER>__xwiki`. |
 | `USER_AGENT` | no | Sent to Wikimedia APIs. |
@@ -89,7 +101,7 @@ Needs a local MariaDB (10.5 or newer) with a user that can create the database.
 ```bash
 pip install -r requirements.txt
 export TOOLSDB_HOST=127.0.0.1 TOOL_TOOLSDB_USER=xwiki TOOL_TOOLSDB_PASSWORD=secret TOOLSDB_DATABASE=xwiki
-export XWIKI_DEV=1 XWIKI_ADMINS=YourName
+export XWIKI_DEV=1 XWIKI_SUPERADMINS=YourName
 python consumer.py   # in one terminal
 python app.py        # in another
 ```

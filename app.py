@@ -50,8 +50,14 @@ oauth.register(
                    **({"scope": os.getenv("OAUTH_SCOPE")} if os.getenv("OAUTH_SCOPE") else {})},
 )
 
-BOOTSTRAP_ADMINS = [canonical_username(u) for u in os.getenv("XWIKI_ADMINS", "").split(",") if u.strip()]
-db.ensure_schema(BOOTSTRAP_ADMINS)
+# Super admins are set only through configuration, so nobody can remove or demote them from the web.
+SUPERADMINS = {canonical_username(u) for u in os.getenv("XWIKI_SUPERADMINS", "").split(",") if u.strip()}
+db.ensure_schema()
+
+# viewer: sees activity · admin: also manages tracked accounts and viewers
+# superadmin: also manages admins (adds, removes, promotes, demotes)
+LEVEL = {None: 0, "viewer": 1, "admin": 2, "superadmin": 3}
+ROLE_NAMES = {"viewer": "Viewer", "admin": "Admin", "superadmin": "Super admin"}
 
 USER_AGENT = os.getenv("USER_AGENT", "xwiki/2.0 (https://xwiki.toolforge.org; User:MdsShakil)")
 PAGE_SIZE = 50
@@ -67,7 +73,7 @@ def load_user():
         with db.connection() as conn, conn.cursor() as cur:
             cur.execute("SELECT role FROM allowed_users WHERE username=%s", (g.user,))
             row = cur.fetchone()
-        g.role = row["role"] if row else None
+        g.role = "superadmin" if g.user in SUPERADMINS else (row["role"] if row else None)
     if request.method == "POST" and request.endpoint not in ("oauth_callback",):
         if not secrets.compare_digest(request.form.get("csrf", ""), session.get("csrf", "-")):
             abort(400, "Your session expired. Reload the page and try again.")
@@ -87,8 +93,8 @@ def requires(role="viewer"):
                 return redirect(url_for("login_page", next=request.full_path.rstrip("?")))
             if g.role is None:
                 return render_template("denied.html"), 403
-            if role == "admin" and g.role != "admin":
-                abort(403)
+            if LEVEL[g.role] < LEVEL[role]:
+                abort(403, "Your role doesn't allow this.")
             return view(*a, **kw)
         return wrapper
     return deco
@@ -171,8 +177,10 @@ def inject():
         args = {k: v for k, v in args.items() if v not in (None, "")}
         return f"{request.path}?{urlencode(args)}" if args else request.path
 
-    return {"user": g.get("user"), "role": g.get("role"), "csrf_token": csrf_token, "link": link,
-            "TYPES": TYPES}
+    role = g.get("role")
+    return {"user": g.get("user"), "role": role, "csrf_token": csrf_token, "link": link, "TYPES": TYPES,
+            "is_admin": LEVEL[role] >= LEVEL["admin"], "is_superadmin": role == "superadmin",
+            "ROLE_NAMES": ROLE_NAMES, "can_manage": can_manage}
 
 
 @app.template_filter("wikilink")
@@ -216,6 +224,29 @@ def global_account(name):
     except Exception:
         return name  # don't block admins if Meta-Wiki is unreachable
     return None if info.get("missing") else info.get("name", name)
+
+
+def can_manage(target_role, new_role=None):
+    """Whether the signed-in user may add, change or remove an account that currently has target_role.
+
+    target_role is None for an account without access yet; new_role is None for a removal.
+    """
+    actor = g.get("role")
+    if target_role == "superadmin" or new_role == "superadmin":
+        return False  # configuration only
+    if actor == "superadmin":
+        return True
+    if actor == "admin":
+        return target_role in (None, "viewer") and new_role in (None, "viewer")
+    return False
+
+
+def current_role(cur, name):
+    if name in SUPERADMINS:
+        return "superadmin"
+    cur.execute("SELECT role FROM allowed_users WHERE username=%s", (name,))
+    row = cur.fetchone()
+    return row["role"] if row else None
 
 
 # --------------------------------------------------------------------------- views
@@ -326,26 +357,48 @@ def access():
     with db.connection() as conn, conn.cursor() as cur:
         if request.method == "POST":
             name = canonical_username(request.form.get("username"))
-            role = request.form.get("role") if request.form.get("role") in ("viewer", "admin") else "viewer"
-            if name:
-                db.upsert_allowed(cur, name, role, g.user)
-                flash(f"{name} can now sign in as {role}.", "success")
+            new_role = request.form.get("role", "viewer")
+            if new_role not in ("viewer", "admin"):
+                abort(400, "Unknown role.")
+            target = current_role(cur, name) if name else None
+            if not name:
+                flash("Enter a username.", "error")
+            elif name == g.user:
+                flash("You can't change your own access.", "error")
+            elif target == new_role:
+                flash(f"{name} is already {ROLE_NAMES[new_role].lower()}.", "error")
+            elif not can_manage(target, new_role):
+                abort(403, f"Only a super admin can make that change for {name}.")
+            else:
+                exact = global_account(name) if target is None else name
+                if exact is None:
+                    flash(f"No global account named \u201c{name}\u201d. Usernames are case-sensitive after the first letter.", "error")
+                else:
+                    db.upsert_allowed(cur, exact, new_role, g.user)
+                    verb = "can now sign in" if target is None else "is now"
+                    flash(f"{exact} {verb} as {ROLE_NAMES[new_role].lower()}.", "success")
             return redirect(url_for("access"))
-        cur.execute("SELECT * FROM allowed_users ORDER BY role, username")
-        rows = cur.fetchall()
-    return render_template("access.html", rows=rows)
+        cur.execute("SELECT * FROM allowed_users ORDER BY FIELD(role, 'admin', 'viewer'), username")
+        rows = [r for r in cur.fetchall() if r["username"] not in SUPERADMINS]
+    supers = [{"username": u, "role": "superadmin", "added_by": None} for u in sorted(SUPERADMINS)]
+    return render_template("access.html", rows=supers + rows)
 
 
 @app.post("/access/remove")
 @requires("admin")
 def access_remove():
     name = canonical_username(request.form.get("username"))
-    if name == g.user:
-        flash("You can't remove your own access.", "error")
-    else:
-        with db.connection() as conn, conn.cursor() as cur:
+    with db.connection() as conn, conn.cursor() as cur:
+        target = current_role(cur, name)
+        if name == g.user:
+            flash("You can't remove your own access.", "error")
+        elif target is None:
+            flash(f"{name} has no access.", "error")
+        elif not can_manage(target):
+            abort(403, f"Only a super admin can remove {name}.")
+        else:
             cur.execute("DELETE FROM allowed_users WHERE username=%s", (name,))
-        flash(f"Removed access for {name}.", "success")
+            flash(f"Removed access for {name}.", "success")
     return redirect(url_for("access"))
 
 

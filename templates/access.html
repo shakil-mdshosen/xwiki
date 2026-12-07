@@ -4,7 +4,10 @@
 <div class="page-head">
   <div>
     <h1>Access</h1>
-    <p class="muted">Who can sign in. Viewers see activity; administrators also manage tracked accounts and access.</p>
+    <p class="muted">
+      {% if is_superadmin %}Who can sign in. You can add and remove admins and viewers, and change their roles.
+      {% else %}Who can sign in. As an admin you can add and remove viewers; only a super admin can change admins.{% endif %}
+    </p>
   </div>
 </div>
 
@@ -15,22 +18,35 @@
       <tbody>
       {% for r in rows %}
       <tr>
-        <td><div class="cell-user"><span class="avatar" style="--h: {{ r.username|hue }}">{{ r.username|initials }}</span><span class="strong">{{ r.username }}</span>{% if r.username == user %}<span class="flag">you</span>{% endif %}</div></td>
-        <td><span class="role {{ r.role }}">{{ 'Administrator' if r.role == 'admin' else 'Viewer' }}</span></td>
-        <td class="muted small">{{ r.added_by or '—' }}</td>
+        <td>
+          <div class="cell-user">
+            <span class="avatar" style="--h: {{ r.username|hue }}">{{ r.username|initials }}</span>
+            <span class="strong">{{ r.username }}</span>
+            {% if r.username == user %}<span class="flag">you</span>{% endif %}
+          </div>
+        </td>
+        <td><span class="role {{ r.role }}">{{ ROLE_NAMES[r.role] }}</span></td>
+        <td class="muted small">{{ 'Tool configuration' if r.role == 'superadmin' else (r.added_by or '—') }}</td>
         <td class="row-actions">
           {% if r.username != user %}
-          <form method="post" action="{{ url_for('access') }}">
-            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-            <input type="hidden" name="username" value="{{ r.username }}">
-            <input type="hidden" name="role" value="{{ 'viewer' if r.role == 'admin' else 'admin' }}">
-            <button class="btn ghost sm" type="submit">Make {{ 'viewer' if r.role == 'admin' else 'admin' }}</button>
-          </form>
-          <form method="post" action="{{ url_for('access_remove') }}" data-confirm="Remove access for {{ r.username }}?">
-            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-            <input type="hidden" name="username" value="{{ r.username }}">
-            <button class="btn ghost sm danger" type="submit">Remove</button>
-          </form>
+            {% if is_superadmin and r.role != 'superadmin' %}
+            {% set other = 'viewer' if r.role == 'admin' else 'admin' %}
+            <form method="post" action="{{ url_for('access') }}">
+              <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+              <input type="hidden" name="username" value="{{ r.username }}">
+              <input type="hidden" name="role" value="{{ other }}">
+              <button class="btn ghost sm" type="submit">{{ 'Make admin' if other == 'admin' else 'Make viewer' }}</button>
+            </form>
+            {% endif %}
+            {% if can_manage(r.role) %}
+            <form method="post" action="{{ url_for('access_remove') }}" data-confirm="Remove access for {{ r.username }}?">
+              <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+              <input type="hidden" name="username" value="{{ r.username }}">
+              <button class="btn ghost sm danger" type="submit">Remove</button>
+            </form>
+            {% elif r.role == 'superadmin' %}
+            <span class="muted small" title="Set in the tool's configuration on Toolforge">Locked</span>
+            {% endif %}
           {% endif %}
         </td>
       </tr>
@@ -40,22 +56,32 @@
   </section>
 
   <aside class="panel side">
-    <h2>Give access</h2>
+    <h2>{{ 'Give access' if is_superadmin else 'Add a viewer' }}</h2>
     <form method="post" class="stack">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
       <label class="field">
         <span>Wikimedia username</span>
         <input name="username" required autocomplete="off" spellcheck="false">
       </label>
+      {% if is_superadmin %}
       <div class="field">
         <span>Role</span>
         <div class="segmented full">
           <label><input type="radio" name="role" value="viewer" checked><span>Viewer</span></label>
-          <label><input type="radio" name="role" value="admin"><span>Administrator</span></label>
+          <label><input type="radio" name="role" value="admin"><span>Admin</span></label>
         </div>
       </div>
-      <button class="btn primary block" type="submit">Give access</button>
+      {% else %}
+      <input type="hidden" name="role" value="viewer">
+      {% endif %}
+      <button class="btn primary block" type="submit">{{ 'Give access' if is_superadmin else 'Add viewer' }}</button>
     </form>
+
+    <dl class="roles-help">
+      <dt><span class="role superadmin">Super admin</span></dt><dd>Everything, including adding and removing admins.</dd>
+      <dt><span class="role admin">Admin</span></dt><dd>Manages tracked accounts and viewers.</dd>
+      <dt><span class="role viewer">Viewer</span></dt><dd>Sees the activity feed only.</dd>
+    </dl>
   </aside>
 </div>
 {% endblock %}

@@ -18,7 +18,7 @@
   <div class="stat"><div class="stat-label">Last 24 hours</div><div class="stat-value">{{ '{:,}'.format(stats.day) }}</div><div class="stat-note">actions</div></div>
   <div class="stat"><div class="stat-label">Last 7 days</div><div class="stat-value">{{ '{:,}'.format(stats.week) }}</div><div class="stat-note">actions</div></div>
   <div class="stat"><div class="stat-label">Wikis touched</div><div class="stat-value">{{ stats.wikis }}</div><div class="stat-note">in 7 days</div></div>
-  <div class="stat"><div class="stat-label">Tracked accounts</div><div class="stat-value">{{ stats.tracked }}</div><div class="stat-note">{% if role == 'admin' %}<a href="{{ url_for('tracked_users') }}">Manage</a>{% else %}accounts{% endif %}</div></div>
+  <div class="stat"><div class="stat-label">Tracked accounts</div><div class="stat-value">{{ stats.tracked }}</div><div class="stat-note">{% if is_admin %}<a href="{{ url_for('tracked_users') }}">Manage</a>{% else %}accounts{% endif %}</div></div>
 </section>
 
 <div class="layout">
@@ -64,7 +64,7 @@
         <p class="muted">Try a wider date range or <a href="{{ url_for('index') }}">clear the filters</a>.</p>
       {% elif not tracked %}
         <h2>No accounts tracked yet</h2>
-        <p class="muted">{% if role == 'admin' %}<a href="{{ url_for('tracked_users') }}">Add an account</a> and its activity will appear here as it happens.{% else %}An administrator needs to add accounts to track.{% endif %}</p>
+        <p class="muted">{% if is_admin %}<a href="{{ url_for('tracked_users') }}">Add an account</a> and its activity will appear here as it happens.{% else %}An administrator needs to add accounts to track.{% endif %}</p>
       {% else %}
         <h2>Waiting for activity</h2>
         <p class="muted">New actions by tracked accounts appear here within seconds of happening.{% if status.state != 'live' %} The stream consumer isn't running, so nothing is being recorded right now.{% endif %}</p>
@@ -133,7 +133,7 @@
   <aside class="panel side">
     <div class="side-head">
       <h2>Tracked accounts</h2>
-      {% if role == 'admin' %}<a class="btn sm" href="{{ url_for('tracked_users') }}">Manage</a>{% endif %}
+      {% if is_admin %}<a class="btn sm" href="{{ url_for('tracked_users') }}">Manage</a>{% endif %}
     </div>
     {% if tracked %}
     <ul class="people">

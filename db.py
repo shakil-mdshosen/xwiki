@@ -102,8 +102,8 @@ def connection():
         conn.close()
 
 
-def ensure_schema(admins=()):
-    """Create the database, tables and bootstrap admins if they are missing. Safe to run repeatedly."""
+def ensure_schema():
+    """Create the database and tables if they are missing. Safe to run repeatedly."""
     conn = connect(with_database=False)
     try:
         with conn.cursor() as cur:
@@ -113,8 +113,6 @@ def ensure_schema(admins=()):
     with connection() as conn, conn.cursor() as cur:
         for stmt in SCHEMA:
             cur.execute(stmt)
-        for name in admins:
-            upsert_allowed(cur, name, "admin", "bootstrap")
 
 
 def upsert_allowed(cur, username, role, added_by):
