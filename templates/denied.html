@@ -1,16 +1,33 @@
 {% extends "base.html" %}
-{% block title %}No access{% endblock %}
+{% block title %}Request access{% endblock %}
 {% block main_class %}auth{% endblock %}
 {% block content %}
-<section class="auth-card">
+<section class="auth-card wide">
   <div class="empty-icon" aria-hidden="true">
     <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
   </div>
-  <h1>Access needed</h1>
-  <p class="muted">You're signed in as <strong>{{ user }}</strong>, but this account isn't on the access list yet. Ask an xwiki administrator to add you.</p>
-  <form method="post" action="{{ url_for('logout') }}">
+  {% if last and last.status == 'pending' %}
+  <h1>Request sent</h1>
+  <p class="muted">You asked for access as <strong>{{ user }}</strong> <time data-rel datetime="{{ last.created_at|asdt }}Z">{{ last.created_at }}</time>. An admin will review it; come back later to check.</p>
+  <blockquote class="reason">{{ last.reason }}</blockquote>
+  {% else %}
+  <h1>Request access</h1>
+  <p class="muted">You're signed in as <strong>{{ user }}</strong>, but this account isn't on the access list yet. Tell the admins why you need xwiki.</p>
+  {% if last and last.status == 'declined' %}
+  <p class="notice">Your previous request was declined. You can send a new one.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('request_access') }}" class="stack left">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <button class="btn block" type="submit">Sign in with another account</button>
+    <label class="field">
+      <span>Reason</span>
+      <textarea name="reason" required minlength="10" maxlength="{{ reason_max }}" rows="4" placeholder="For example: I'm a steward and follow cross-wiki abuse."></textarea>
+    </label>
+    <button class="btn primary block" type="submit">Send request</button>
+  </form>
+  {% endif %}
+  <form method="post" action="{{ url_for('logout') }}" class="after">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn ghost block" type="submit">Sign in with another account</button>
   </form>
 </section>
 {% endblock %}

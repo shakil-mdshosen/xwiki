@@ -59,6 +59,12 @@ db.ensure_schema()
 LEVEL = {None: 0, "viewer": 1, "admin": 2, "superadmin": 3}
 ROLE_NAMES = {"viewer": "Viewer", "admin": "Admin", "superadmin": "Super admin"}
 
+# Who may review each kind of request, and what it's called.
+REQUEST_KINDS = {"access": "Access", "track": "Track an account", "admin": "Admin role"}
+REVIEWER = {"access": "admin", "track": "admin", "admin": "superadmin"}
+REASON_MAX = 1000
+MAX_PENDING_TRACK = 10  # per viewer, to keep the review queue manageable
+
 USER_AGENT = os.getenv("USER_AGENT", "xwiki/2.0 (https://xwiki.toolforge.org; User:MdsShakil)")
 PAGE_SIZE = 50
 TYPES = {"edit": "Edit", "new": "New page", "log": "Log"}
@@ -73,7 +79,12 @@ def load_user():
         with db.connection() as conn, conn.cursor() as cur:
             cur.execute("SELECT role FROM allowed_users WHERE username=%s", (g.user,))
             row = cur.fetchone()
-        g.role = "superadmin" if g.user in SUPERADMINS else (row["role"] if row else None)
+            g.role = "superadmin" if g.user in SUPERADMINS else (row["role"] if row else None)
+            g.pending = 0
+            if LEVEL[g.role] >= LEVEL["admin"]:
+                cur.execute("SELECT COUNT(*) AS n FROM user_requests WHERE status='pending' AND kind IN %s",
+                            (reviewable_kinds(g.role),))
+                g.pending = cur.fetchone()["n"]
     if request.method == "POST" and request.endpoint not in ("oauth_callback",):
         if not secrets.compare_digest(request.form.get("csrf", ""), session.get("csrf", "-")):
             abort(400, "Your session expired. Reload the page and try again.")
@@ -92,7 +103,11 @@ def requires(role="viewer"):
             if not g.user:
                 return redirect(url_for("login_page", next=request.full_path.rstrip("?")))
             if g.role is None:
-                return render_template("denied.html"), 403
+                with db.connection() as conn, conn.cursor() as cur:
+                    cur.execute("SELECT * FROM user_requests WHERE kind='access' AND requester=%s "
+                                "ORDER BY id DESC LIMIT 1", (g.user,))
+                    last = cur.fetchone()
+                return render_template("denied.html", last=last, reason_max=REASON_MAX), 403
             if LEVEL[g.role] < LEVEL[role]:
                 abort(403, "Your role doesn't allow this.")
             return view(*a, **kw)
@@ -180,7 +195,8 @@ def inject():
     role = g.get("role")
     return {"user": g.get("user"), "role": role, "csrf_token": csrf_token, "link": link, "TYPES": TYPES,
             "is_admin": LEVEL[role] >= LEVEL["admin"], "is_superadmin": role == "superadmin",
-            "ROLE_NAMES": ROLE_NAMES, "can_manage": can_manage}
+            "ROLE_NAMES": ROLE_NAMES, "can_manage": can_manage, "pending_reviews": g.get("pending", 0),
+            "REQUEST_KINDS": REQUEST_KINDS}
 
 
 @app.template_filter("wikilink")
@@ -239,6 +255,14 @@ def can_manage(target_role, new_role=None):
     if actor == "admin":
         return target_role in (None, "viewer") and new_role in (None, "viewer")
     return False
+
+
+def reviewable_kinds(role):
+    return tuple(k for k, need in REVIEWER.items() if LEVEL[role] >= LEVEL[need]) or ("-",)
+
+
+def clean_reason():
+    return (request.form.get("reason") or "").strip()[:REASON_MAX]
 
 
 def current_role(cur, name):
@@ -400,6 +424,197 @@ def access_remove():
             cur.execute("DELETE FROM allowed_users WHERE username=%s", (name,))
             flash(f"Removed access for {name}.", "success")
     return redirect(url_for("access"))
+
+
+# --------------------------------------------------------------------------- requests
+
+@app.post("/request-access")
+def request_access():
+    if not g.user:
+        return redirect(url_for("login_page"))
+    if g.role:
+        return redirect(url_for("index"))
+    reason = clean_reason()
+    with db.connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT id FROM user_requests WHERE kind='access' AND requester=%s AND status='pending'",
+                    (g.user,))
+        if cur.fetchone():
+            flash("Your request is already waiting for review.", "error")
+        elif len(reason) < 10:
+            flash("Tell the admins a little more about why you need access.", "error")
+        else:
+            cur.execute("INSERT INTO user_requests (kind, requester, target, reason) VALUES ('access', %s, %s, %s)",
+                        (g.user, g.user, reason))
+            flash("Request sent. You'll have access as soon as an admin approves it.", "success")
+    return redirect(url_for("index"))
+
+
+@app.route("/my-requests", methods=["GET", "POST"])
+@requires("viewer")
+def my_requests():
+    with db.connection() as conn, conn.cursor() as cur:
+        if request.method == "POST":
+            kind, reason = request.form.get("kind"), clean_reason()
+            if kind not in ("track", "admin"):
+                abort(400, "Unknown request.")
+            if g.role != "viewer":
+                flash("Admins can make these changes directly.", "error")
+                return redirect(url_for("my_requests"))
+            if len(reason) < 10:
+                flash("Add a short reason so reviewers can decide.", "error")
+                return redirect(url_for("my_requests"))
+            if kind == "admin":
+                target = g.user
+                cur.execute("SELECT id FROM user_requests WHERE kind='admin' AND requester=%s AND status='pending'",
+                            (g.user,))
+                if cur.fetchone():
+                    flash("You already have an admin request waiting.", "error")
+                    return redirect(url_for("my_requests"))
+            else:
+                name = canonical_username(request.form.get("username"))
+                cur.execute("SELECT COUNT(*) AS n FROM user_requests WHERE kind='track' AND requester=%s "
+                            "AND status='pending'", (g.user,))
+                waiting = cur.fetchone()["n"]
+                cur.execute("SELECT 1 AS x FROM tracked_users WHERE username=%s", (name,))
+                tracked = cur.fetchone()
+                cur.execute("SELECT 1 AS x FROM user_requests WHERE kind='track' AND target=%s AND status='pending'",
+                            (name,))
+                duplicate = cur.fetchone()
+                error = None
+                if not name:
+                    error = "Enter a username."
+                elif tracked:
+                    error = f"{name} is already tracked."
+                elif duplicate:
+                    error = f"Someone has already asked for {name} to be tracked."
+                elif waiting >= MAX_PENDING_TRACK:
+                    error = f"You have {waiting} requests waiting. Wait for some to be reviewed first."
+                if error:
+                    flash(error, "error")
+                    return redirect(url_for("my_requests"))
+                target = global_account(name)
+                if target is None:
+                    flash(f"No global account named \u201c{name}\u201d. Usernames are case-sensitive after the first letter.", "error")
+                    return redirect(url_for("my_requests"))
+            cur.execute("INSERT INTO user_requests (kind, requester, target, reason) VALUES (%s, %s, %s, %s)",
+                        (kind, g.user, target, reason))
+            flash("Request sent for review." if kind == "track" else "Admin request sent to the super admins.",
+                  "success")
+            return redirect(url_for("my_requests"))
+        cur.execute("SELECT * FROM user_requests WHERE requester=%s ORDER BY id DESC LIMIT 100", (g.user,))
+        rows = cur.fetchall()
+    admin_pending = any(r["kind"] == "admin" and r["status"] == "pending" for r in rows)
+    return render_template("my_requests.html", rows=rows, admin_pending=admin_pending, reason_max=REASON_MAX)
+
+
+@app.post("/my-requests/<int:rid>/withdraw")
+@requires("viewer")
+def withdraw_request(rid):
+    with db.connection() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE user_requests SET status='withdrawn', reviewed_at=UTC_TIMESTAMP() "
+                    "WHERE id=%s AND requester=%s AND status='pending'", (rid, g.user))
+        done = cur.rowcount
+    flash("Request withdrawn." if done else "That request was already reviewed.", "success" if done else "error")
+    return redirect(url_for("my_requests"))
+
+
+@app.route("/requests")
+@requires("admin")
+def review_requests():
+    kinds = reviewable_kinds(g.role)
+    with db.connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT * FROM user_requests WHERE status='pending' AND kind IN %s ORDER BY id", (kinds,))
+        pending = cur.fetchall()
+        cur.execute("SELECT * FROM user_requests WHERE status IN ('approved','declined') AND kind IN %s "
+                    "ORDER BY reviewed_at DESC, id DESC LIMIT 50", (kinds,))
+        history = cur.fetchall()
+        roles = {}
+        for r in pending:
+            if r["requester"] not in roles:
+                roles[r["requester"]] = current_role(cur, r["requester"])
+    return render_template("requests.html", pending=pending, history=history, roles=roles)
+
+
+@app.post("/requests/<int:rid>")
+@requires("admin")
+def review_request(rid):
+    decision = request.form.get("decision")
+    if decision not in ("approve", "decline"):
+        abort(400, "Unknown decision.")
+    with db.connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT * FROM user_requests WHERE id=%s", (rid,))
+        r = cur.fetchone()
+        if not r:
+            abort(404)
+        if LEVEL[g.role] < LEVEL[REVIEWER[r["kind"]]]:
+            abort(403, "Only a super admin can review admin requests.")
+        if r["requester"] == g.user:
+            abort(403, "You can't review your own request.")
+        if r["status"] != "pending":
+            flash("That request was already reviewed.", "error")
+            return redirect(url_for("review_requests"))
+
+        who, kind = r["requester"], r["kind"]
+        role_now = current_role(cur, who)
+        exact = None
+        if decision == "approve":
+            if kind == "track":
+                exact = global_account(r["target"])
+                if exact is None:
+                    flash(f"{r['target']} no longer has a global account. Decline the request instead.", "error")
+                    return redirect(url_for("review_requests"))
+            elif kind == "admin" and role_now != "viewer":
+                flash(f"{who} is no longer a viewer, so this request can't be approved.", "error")
+                return redirect(url_for("review_requests"))
+        cur.execute("UPDATE user_requests SET status=%s, reviewed_by=%s, reviewed_at=UTC_TIMESTAMP() "
+                    "WHERE id=%s AND status='pending'",
+                    ("approved" if decision == "approve" else "declined", g.user, rid))
+        if not cur.rowcount:
+            flash("That request was already reviewed.", "error")
+            return redirect(url_for("review_requests"))
+
+        if decision == "decline":
+            message = f"Declined the request from {who}."
+        elif kind == "access":
+            if role_now is None:
+                db.upsert_allowed(cur, who, "viewer", g.user)
+            message = f"{who} can now sign in as viewer."
+        elif kind == "track":
+            db.upsert_tracked(cur, exact, f"Requested by {who}: {r['reason']}"[:255], g.user)
+            message = f"Now tracking {exact}, as requested by {who}."
+        else:
+            db.upsert_allowed(cur, who, "admin", g.user)
+            message = f"{who} is now an admin."
+    flash(message, "success")
+    return redirect(url_for("review_requests"))
+
+
+@app.get("/api/users")
+@requires("viewer")
+def suggest_users():
+    q = canonical_username(request.args.get("q", ""))[:85]
+    resp = jsonify(lookup_users(q) if q else [])
+    resp.headers["Cache-Control"] = "private, max-age=300"
+    return resp
+
+
+@functools.lru_cache(maxsize=1024)
+def _lookup_users(prefix, _bucket):
+    r = requests.get("https://meta.wikimedia.org/w/api.php", timeout=5, headers={"User-Agent": USER_AGENT},
+                     params={"action": "query", "list": "globalallusers", "aguprefix": prefix,
+                             "aguprop": "lockinfo", "agulimit": "8", "format": "json", "formatversion": "2"})
+    return tuple((u["name"], "locked" in u) for u in r.json()["query"]["globalallusers"])
+
+
+def lookup_users(prefix):
+    """Global accounts whose names start with prefix; results are cached for ten minutes."""
+    try:
+        found = _lookup_users(prefix, int(datetime.now().timestamp() // 600))
+    except Exception:
+        return []
+    # Exact match first, then active accounts: locked ones are often impersonations of the name typed.
+    found = sorted(found, key=lambda u: (u[0] != prefix, u[1]))
+    return [{"name": n, "locked": locked} for n, locked in found]
 
 
 @app.route("/healthz")

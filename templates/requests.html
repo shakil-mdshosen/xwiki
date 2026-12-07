@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Review requests{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Review requests</h1>
+    <p class="muted">
+      Access and tracking requests{% if is_superadmin %}, and requests for the admin role{% endif %}.
+      {% if not is_superadmin %}Admin-role requests go to super admins.{% endif %}
+    </p>
+  </div>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Waiting <span class="count">{{ pending|length }}</span></h2></div>
+  {% if pending %}
+  <ul class="requests">
+    {% for r in pending %}
+    <li class="request">
+      <div class="request-head">
+        <span class="avatar sm" style="--h: {{ r.requester|hue }}">{{ r.requester|initials }}</span>
+        <span class="strong">{{ r.requester }}</span>
+        {% set rr = roles.get(r.requester) %}
+        {% if rr %}<span class="role {{ rr }}">{{ ROLE_NAMES[rr] }}</span>{% endif %}
+        <span class="kind-tag {{ r.kind }}">{{ REQUEST_KINDS[r.kind] }}</span>
+        {% if r.kind == 'track' %}<span class="muted">→</span> <span class="strong">{{ r.target }}</span>{% endif %}
+        <time class="muted small push" data-rel datetime="{{ r.created_at|asdt }}Z">{{ r.created_at }}</time>
+      </div>
+      <p class="reason-text">{{ r.reason }}</p>
+      <div class="request-foot">
+        <a class="muted small" href="https://meta.wikimedia.org/wiki/Special:CentralAuth/{{ (r.target if r.kind == 'track' else r.requester)|wikilink }}" target="_blank" rel="noopener">Global account ↗</a>
+        <span class="push"></span>
+        {% if r.requester != user %}
+        <form method="post" action="{{ url_for('review_request', rid=r.id) }}" data-confirm="Decline this request from {{ r.requester }}?">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <input type="hidden" name="decision" value="decline">
+          <button class="btn sm" type="submit">Decline</button>
+        </form>
+        <form method="post" action="{{ url_for('review_request', rid=r.id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <input type="hidden" name="decision" value="approve">
+          <button class="btn primary sm" type="submit">
+            {% if r.kind == 'access' %}Approve as viewer{% elif r.kind == 'track' %}Approve and track{% else %}Make admin{% endif %}
+          </button>
+        </form>
+        {% else %}
+        <span class="muted small">Your own request</span>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="empty">
+    <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h2>All caught up</h2>
+    <p class="muted">New requests appear here, and a count shows on your account menu.</p>
+  </div>
+  {% endif %}
+</section>
+
+{% if history %}
+<section class="panel spaced">
+  <div class="panel-head"><h2>Recently reviewed</h2></div>
+  <table class="table">
+    <thead><tr><th>Requester</th><th>Request</th><th>Decision</th><th class="hide-sm">Reviewed</th></tr></thead>
+    <tbody>
+    {% for r in history %}
+    <tr>
+      <td class="strong">{{ r.requester }}</td>
+      <td>{{ REQUEST_KINDS[r.kind] }}{% if r.kind == 'track' %}: {{ r.target }}{% endif %}</td>
+      <td><span class="status-tag {{ r.status }}">{{ r.status|capitalize }}</span> <span class="muted small">by {{ r.reviewed_by }}</span></td>
+      <td class="muted small hide-sm">{% if r.reviewed_at %}<time data-rel datetime="{{ r.reviewed_at|asdt }}Z">{{ r.reviewed_at }}</time>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

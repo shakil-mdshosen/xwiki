@@ -9,14 +9,20 @@
       {% else %}Who can sign in. As an admin you can add and remove viewers; only a super admin can change admins.{% endif %}
     </p>
   </div>
+  {% if pending_reviews %}
+  <a class="btn" href="{{ url_for('review_requests') }}">Review requests <span class="count accent">{{ pending_reviews }}</span></a>
+  {% endif %}
 </div>
 
 <div class="layout narrow">
   <section class="panel">
     <table class="table">
-      <thead><tr><th>Account</th><th>Role</th><th>Added by</th><th></th></tr></thead>
+      <thead><tr><th>Account</th><th>Role</th><th class="hide-sm">Added by</th><th class="manage-col">Manage</th></tr></thead>
       <tbody>
       {% for r in rows %}
+      {% set other = 'viewer' if r.role == 'admin' else 'admin' %}
+      {% set can_switch = is_superadmin and r.role != 'superadmin' and r.username != user %}
+      {% set can_remove = r.username != user and can_manage(r.role) %}
       <tr>
         <td>
           <div class="cell-user">
@@ -26,28 +32,42 @@
           </div>
         </td>
         <td><span class="role {{ r.role }}">{{ ROLE_NAMES[r.role] }}</span></td>
-        <td class="muted small">{{ 'Tool configuration' if r.role == 'superadmin' else (r.added_by or '—') }}</td>
-        <td class="row-actions">
-          {% if r.username != user %}
-            {% if is_superadmin and r.role != 'superadmin' %}
-            {% set other = 'viewer' if r.role == 'admin' else 'admin' %}
-            <form method="post" action="{{ url_for('access') }}">
-              <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-              <input type="hidden" name="username" value="{{ r.username }}">
-              <input type="hidden" name="role" value="{{ other }}">
-              <button class="btn ghost sm" type="submit">{{ 'Make admin' if other == 'admin' else 'Make viewer' }}</button>
-            </form>
-            {% endif %}
-            {% if can_manage(r.role) %}
-            <form method="post" action="{{ url_for('access_remove') }}" data-confirm="Remove access for {{ r.username }}?">
-              <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-              <input type="hidden" name="username" value="{{ r.username }}">
-              <button class="btn ghost sm danger" type="submit">Remove</button>
-            </form>
-            {% elif r.role == 'superadmin' %}
-            <span class="muted small" title="Set in the tool's configuration on Toolforge">Locked</span>
-            {% endif %}
-          {% endif %}
+        <td class="muted small hide-sm">{{ 'Tool configuration' if r.role == 'superadmin' else (r.added_by or '—') }}</td>
+        <td class="manage-col">
+          <details class="dd">
+            <summary class="btn sm" aria-label="Manage {{ r.username }}">
+              Manage <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+            </summary>
+            <div class="menu-pop">
+              {% if can_switch %}
+              <form method="post" action="{{ url_for('access') }}">
+                <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+                <input type="hidden" name="username" value="{{ r.username }}">
+                <input type="hidden" name="role" value="{{ other }}">
+                <button type="submit">
+                  <span>{{ 'Make admin' if other == 'admin' else 'Change to viewer' }}</span>
+                  <span class="muted small">{{ 'Can manage tracked accounts and viewers' if other == 'admin' else 'Can only see the activity feed' }}</span>
+                </button>
+              </form>
+              {% endif %}
+              {% if can_remove %}
+              <form method="post" action="{{ url_for('access_remove') }}" data-confirm="Remove access for {{ r.username }}? They won't be able to sign in.">
+                <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+                <input type="hidden" name="username" value="{{ r.username }}">
+                <button type="submit" class="danger"><span>Remove access</span></button>
+              </form>
+              {% endif %}
+              {% if not can_switch and not can_remove %}
+              <div class="menu-note muted small">
+                {% if r.username == user %}You can't change your own access.
+                {% elif r.role == 'superadmin' %}Super admins are set in the tool's configuration on Toolforge.
+                {% else %}Only a super admin can change admins.{% endif %}
+              </div>
+              {% endif %}
+              <div class="menu-sep"></div>
+              <a href="https://meta.wikimedia.org/wiki/Special:CentralAuth/{{ r.username|wikilink }}" target="_blank" rel="noopener">Global account ↗</a>
+            </div>
+          </details>
         </td>
       </tr>
       {% endfor %}
@@ -61,7 +81,7 @@
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
       <label class="field">
         <span>Wikimedia username</span>
-        <input name="username" required autocomplete="off" spellcheck="false">
+        <input name="username" required autocomplete="off" spellcheck="false" data-suggest placeholder="Start typing a username">
       </label>
       {% if is_superadmin %}
       <div class="field">
@@ -78,9 +98,9 @@
     </form>
 
     <dl class="roles-help">
-      <dt><span class="role superadmin">Super admin</span></dt><dd>Everything, including adding and removing admins.</dd>
-      <dt><span class="role admin">Admin</span></dt><dd>Manages tracked accounts and viewers.</dd>
-      <dt><span class="role viewer">Viewer</span></dt><dd>Sees the activity feed only.</dd>
+      <dt><span class="role superadmin">Super admin</span></dt><dd>Everything, including adding and removing admins and reviewing admin requests.</dd>
+      <dt><span class="role admin">Admin</span></dt><dd>Manages tracked accounts and viewers, and reviews their requests.</dd>
+      <dt><span class="role viewer">Viewer</span></dt><dd>Sees the activity feed and can send requests.</dd>
     </dl>
   </aside>
 </div>

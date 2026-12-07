@@ -55,6 +55,22 @@ SCHEMA = [
       added_by VARCHAR(255) NULL,
       added_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+    # access: someone without access asks to become a viewer (reviewed by admins)
+    # track:  a viewer asks for an account to be tracked (reviewed by admins)
+    # admin:  a viewer asks to become an admin (reviewed by super admins)
+    """CREATE TABLE IF NOT EXISTS user_requests (
+      id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      kind ENUM('access','track','admin') NOT NULL,
+      requester VARCHAR(255) NOT NULL,
+      target VARCHAR(255) NOT NULL,
+      reason TEXT NOT NULL,
+      status ENUM('pending','approved','declined','withdrawn') NOT NULL DEFAULT 'pending',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      reviewed_by VARCHAR(255) NULL,
+      reviewed_at DATETIME NULL,
+      KEY idx_status (status, kind, created_at),
+      KEY idx_requester (requester, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
 ]
 
 

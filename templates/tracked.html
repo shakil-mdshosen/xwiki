@@ -12,7 +12,7 @@
   <section class="panel">
     {% if rows %}
     <table class="table">
-      <thead><tr><th>Account</th><th class="num">Recorded</th><th>Last active</th><th>Added</th><th></th></tr></thead>
+      <thead><tr><th>Account</th><th class="num">Recorded</th><th>Last active</th><th class="hide-sm">Added</th><th></th></tr></thead>
       <tbody>
       {% for r in rows %}
       <tr>
@@ -27,7 +27,7 @@
         </td>
         <td class="num">{{ '{:,}'.format(r.events) }}</td>
         <td>{% if r.last_seen %}<time data-rel datetime="{{ r.last_seen|asdt }}Z">{{ r.last_seen }}</time>{% else %}<span class="muted">—</span>{% endif %}</td>
-        <td class="muted small">{{ r.added_by or '—' }}</td>
+        <td class="muted small hide-sm">{{ r.added_by or '—' }}</td>
         <td class="row-actions">
           <a class="btn ghost sm" href="https://meta.wikimedia.org/wiki/Special:CentralAuth/{{ r.username|wikilink }}" target="_blank" rel="noopener">CentralAuth ↗</a>
           <form method="post" action="{{ url_for('tracked_remove') }}" data-confirm="Stop tracking {{ r.username }}? Their recorded activity is kept.">
@@ -55,7 +55,7 @@
       <input type="hidden" name="csrf" value="{{ csrf_token() }}">
       <label class="field">
         <span>Username</span>
-        <input name="username" required placeholder="e.g. Example User" autocomplete="off" spellcheck="false">
+        <input name="username" required placeholder="Start typing a username" autocomplete="off" spellcheck="false" data-suggest>
       </label>
       <label class="field">
         <span>Note <em class="muted">(optional)</em></span>

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}My requests{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>My requests</h1>
+    <p class="muted">Ask for an account to be tracked, or for the admin role. Admins and super admins review them.</p>
+  </div>
+</div>
+
+<div class="layout narrow">
+  <section class="panel">
+    {% if rows %}
+    <ul class="requests">
+      {% for r in rows %}
+      <li class="request">
+        <div class="request-head">
+          <span class="kind-tag {{ r.kind }}">{{ REQUEST_KINDS[r.kind] }}</span>
+          {% if r.kind == 'track' %}<span class="strong">{{ r.target }}</span>{% endif %}
+          <span class="status-tag {{ r.status }}">{{ r.status|capitalize }}</span>
+          <time class="muted small push" data-rel datetime="{{ r.created_at|asdt }}Z">{{ r.created_at }}</time>
+        </div>
+        <p class="reason-text">{{ r.reason }}</p>
+        <div class="request-foot muted small">
+          {% if r.status in ('approved', 'declined') %}{{ r.status|capitalize }} by {{ r.reviewed_by }}{% endif %}
+          {% if r.status == 'pending' %}
+          <form method="post" action="{{ url_for('withdraw_request', rid=r.id) }}" data-confirm="Withdraw this request?">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <button class="btn ghost sm" type="submit">Withdraw</button>
+          </form>
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty">
+      <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14v10H9l-4 4z"/></svg></div>
+      <h2>No requests yet</h2>
+      <p class="muted">Requests you send appear here with their status.</p>
+    </div>
+    {% endif %}
+  </section>
+
+  <aside class="side-stack">
+    {% if role == 'viewer' %}
+    <section class="panel side">
+      <h2>Track an account</h2>
+      <form method="post" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="kind" value="track">
+        <label class="field">
+          <span>Wikimedia username</span>
+          <input name="username" required autocomplete="off" spellcheck="false" data-suggest placeholder="Start typing a username">
+        </label>
+        <label class="field">
+          <span>Reason</span>
+          <textarea name="reason" required minlength="10" maxlength="{{ reason_max }}" rows="3" placeholder="Why this account should be followed"></textarea>
+        </label>
+        <button class="btn primary block" type="submit">Send request</button>
+      </form>
+    </section>
+
+    <section class="panel side">
+      <h2>Become an admin</h2>
+      {% if admin_pending %}
+      <p class="muted small">Your admin request is waiting for a super admin.</p>
+      {% else %}
+      <form method="post" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="kind" value="admin">
+        <p class="muted small">Admins add and remove tracked accounts and viewers. Only super admins review these requests.</p>
+        <label class="field">
+          <span>Reason</span>
+          <textarea name="reason" required minlength="10" maxlength="{{ reason_max }}" rows="3" placeholder="What you'd do with the admin role"></textarea>
+        </label>
+        <button class="btn block" type="submit">Request admin role</button>
+      </form>
+      {% endif %}
+    </section>
+    {% else %}
+    <section class="panel side">
+      <p class="muted small">As {{ ROLE_NAMES[role]|lower }} you can make these changes directly, from <a href="{{ url_for('tracked_users') }}">Tracked users</a> and <a href="{{ url_for('access') }}">Access</a>.</p>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

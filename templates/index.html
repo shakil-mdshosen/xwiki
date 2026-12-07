@@ -18,7 +18,7 @@
   <div class="stat"><div class="stat-label">Last 24 hours</div><div class="stat-value">{{ '{:,}'.format(stats.day) }}</div><div class="stat-note">actions</div></div>
   <div class="stat"><div class="stat-label">Last 7 days</div><div class="stat-value">{{ '{:,}'.format(stats.week) }}</div><div class="stat-note">actions</div></div>
   <div class="stat"><div class="stat-label">Wikis touched</div><div class="stat-value">{{ stats.wikis }}</div><div class="stat-note">in 7 days</div></div>
-  <div class="stat"><div class="stat-label">Tracked accounts</div><div class="stat-value">{{ stats.tracked }}</div><div class="stat-note">{% if is_admin %}<a href="{{ url_for('tracked_users') }}">Manage</a>{% else %}accounts{% endif %}</div></div>
+  <div class="stat"><div class="stat-label">Tracked accounts</div><div class="stat-value">{{ stats.tracked }}</div><div class="stat-note">{% if is_admin %}<a href="{{ url_for('tracked_users') }}">Manage</a>{% else %}<a href="{{ url_for('my_requests') }}">Request one</a>{% endif %}</div></div>
 </section>
 
 <div class="layout">

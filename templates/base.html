@@ -29,7 +29,7 @@
     <div class="topbar-right">
       <details class="menu">
         <summary aria-label="Account">
-          <span class="avatar sm" style="--h: {{ user|hue }}">{{ user|initials }}</span>
+          <span class="avatar sm" style="--h: {{ user|hue }}">{{ user|initials }}{% if pending_reviews %}<i class="badge-dot" title="{{ pending_reviews }} requests to review"></i>{% endif %}</span>
           <span class="menu-name">{{ user }}</span>
           <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
         </summary>
@@ -38,7 +38,14 @@
             <div class="menu-user">{{ user }}</div>
             <div class="muted small">{{ ROLE_NAMES[role] }}</div>
           </div>
+          {% if is_admin %}
+          <a href="{{ url_for('review_requests') }}" class="menu-row">Review requests{% if pending_reviews %}<span class="count accent">{{ pending_reviews }}</span>{% endif %}</a>
+          {% endif %}
+          {% if role == 'viewer' %}
+          <a href="{{ url_for('my_requests') }}">My requests</a>
+          {% endif %}
           <a href="https://meta.wikimedia.org/wiki/Special:CentralAuth/{{ user|wikilink }}" target="_blank" rel="noopener">Global account ↗</a>
+          <div class="menu-sep"></div>
           <form method="post" action="{{ url_for('logout') }}">
             <input type="hidden" name="csrf" value="{{ csrf_token() }}">
             <button type="submit">Sign out</button>

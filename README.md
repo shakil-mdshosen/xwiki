@@ -80,6 +80,11 @@ curl https://xwiki.toolforge.org/healthz   # {"state": "live", ...}
 | Add and remove tracked accounts | | ✓ | ✓ |
 | Add and remove viewers | | ✓ | ✓ |
 | Add, remove, promote and demote admins | | | ✓ |
+| Ask for an account to be tracked, or for the admin role | ✓ | | |
+| Review access and tracking requests | | ✓ | ✓ |
+| Review admin-role requests | | | ✓ |
+
+Anyone who signs in without access can send an access request with a reason. Reviewers find waiting requests under **Review requests** in the account menu, which shows a count when something is waiting. Username fields suggest matching Wikimedia global accounts as you type, with locked accounts marked.
 
 Super admins come only from `XWIKI_SUPERADMINS`, so they can't be removed or demoted from the web. Nobody can change their own access.
 
