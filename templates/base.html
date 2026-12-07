@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}xwiki{% endblock %} · xwiki</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6fed'/%3E%3Cpath d='M9 9l14 14M23 9L9 23' stroke='white' stroke-width='3.2' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+{% if user and role %}
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="{{ url_for('index') }}">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8"/><path d="M9 9l14 14M23 9L9 23"/></svg>
+      </span>
+      <span class="brand-name">xwiki</span>
+    </a>
+    <nav class="tabs" aria-label="Main">
+      <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' }}">Activity</a>
+      {% if role == 'admin' %}
+      <a href="{{ url_for('tracked_users') }}" class="{{ 'active' if request.endpoint == 'tracked_users' }}">Tracked users</a>
+      <a href="{{ url_for('access') }}" class="{{ 'active' if request.endpoint == 'access' }}">Access</a>
+      {% endif %}
+    </nav>
+    <div class="topbar-right">
+      <details class="menu">
+        <summary aria-label="Account">
+          <span class="avatar sm" style="--h: {{ user|hue }}">{{ user|initials }}</span>
+          <span class="menu-name">{{ user }}</span>
+          <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+        </summary>
+        <div class="menu-pop">
+          <div class="menu-head">
+            <div class="menu-user">{{ user }}</div>
+            <div class="muted small">{{ 'Administrator' if role == 'admin' else 'Viewer' }}</div>
+          </div>
+          <a href="https://meta.wikimedia.org/wiki/Special:CentralAuth/{{ user|wikilink }}" target="_blank" rel="noopener">Global account ↗</a>
+          <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <button type="submit">Sign out</button>
+          </form>
+        </div>
+      </details>
+    </div>
+  </div>
+</header>
+{% endif %}
+
+<main class="{% block main_class %}container{% endblock %}">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="toasts" role="status">
+      {% for category, msg in messages %}
+      <div class="toast {{ category }}">
+        <span>{{ msg }}</span>
+        <button type="button" class="toast-close" aria-label="Dismiss">×</button>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+
+{% if user and role %}
+<footer class="footer container">
+  <span>xwiki · cross-wiki activity for Wikimedia functionaries</span>
+  <span>Data from <a href="https://stream.wikimedia.org/?doc" target="_blank" rel="noopener">Wikimedia EventStreams</a> · Times in UTC</span>
+</footer>
+{% endif %}
+</body>
+</html>

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}No access{% endblock %}
+{% block main_class %}auth{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <div class="empty-icon" aria-hidden="true">
+    <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+  </div>
+  <h1>Access needed</h1>
+  <p class="muted">You're signed in as <strong>{{ user }}</strong>, but this account isn't on the access list yet. Ask an xwiki administrator to add you.</p>
+  <form method="post" action="{{ url_for('logout') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn block" type="submit">Sign in with another account</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ code }}{% endblock %}
+{% block main_class %}auth{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <div class="error-code">{{ code }}</div>
+  <h1>{{ {400: "Something went wrong", 403: "Not allowed", 404: "Page not found"}.get(code, "Error") }}</h1>
+  <p class="muted">{{ message }}</p>
+  <a class="btn block" href="{{ url_for('index') }}">Back to activity</a>
+</section>
+{% endblock %}

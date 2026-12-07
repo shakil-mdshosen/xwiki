@@ -1,132 +1,99 @@
-# xwiki — Cross-wiki user activity tracker (Toolforge)
+# xwiki
 
-xwiki tracks configured Wikimedia usernames across all wikis using EventStreams (RecentChanges), stores matching events in ToolsDB, and presents them in a protected web UI. Admins manage which users are tracked via the web interface.
+Cross-wiki activity of selected accounts, for Wikimedia functionaries.
 
-## Features
+xwiki follows Wikimedia's global [RecentChanges stream](https://stream.wikimedia.org/?doc), records every edit, page creation and log action by the accounts you track on any wiki, and shows them in one filterable feed behind Wikimedia sign-in.
 
-- Wikimedia OAuth 2.0 login; allowlist authorization with roles (viewer/admin).
-- Admins can add/remove tracked users from the UI.
-- Consumes global RecentChanges EventStreams and stores only events where `user ∈ tracked_users`.
-- Dashboard with filters: tracked user, wiki, type, date range; pagination; links out to diffs/logs.
+- **Activity feed** grouped by day, with diff, history, log and contributions links, byte changes and relative times
+- **Filters** by account, wiki, type, date range and text in titles or edit summaries
+- **Stream health** indicator, so you can see at a glance whether events are being recorded
+- **Admin pages** to manage tracked accounts (names are checked against global accounts) and who can sign in
+- Light and dark themes, works on phones, and loads nothing from outside Toolforge
 
-## Architecture
+## How it works
 
-- Web: Flask (Python), Authlib (OAuth2), Tailwind (CDN), HTMX (CDN).
-- Ingestion: SSE client to `https://stream.wikimedia.org/v2/stream/recentchange` in a background continuous job.
-- Storage: ToolsDB (MariaDB) tables `events`, `state`, `allowed_users`, `tracked_users`.
+| Part | What it does |
+|---|---|
+| `consumer.py` | Continuous job. Reads the RecentChanges stream, stores events by tracked accounts, saves its stream position every few seconds so it resumes after a restart, and writes a heartbeat. |
+| `app.py` | Flask web app. Wikimedia OAuth 2.0 sign-in, access list with viewer and admin roles, the feed and admin pages. |
+| `db.py` | ToolsDB access. Creates the database and tables on start-up. |
 
-## Toolforge setup
+## Deploy on Toolforge
 
-Prereqs:
-- Toolforge tool created at https://toolsadmin.wikimedia.org/ (tool name: `xwiki`).
-- Kubernetes backend enabled.
+The tool runs on the [Toolforge Build Service](https://wikitech.wikimedia.org/wiki/Help:Toolforge/Build_Service): Toolforge builds an image from this repository, and the `Procfile` defines the `web` and `consumer` processes. ToolsDB credentials are provided automatically, and the database `<credential user>__xwiki` is created on first start.
 
-### 1) Upload code and install dependencies
+### 1. Register an OAuth 2.0 client
+
+On Meta-Wiki, open [Special:OAuthConsumerRegistration/propose/oauth2](https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose/oauth2) and register a client with:
+
+- **Callback URL:** `https://xwiki.toolforge.org/oauth/callback`
+- **Applicable grants:** *User identity verification only*
+- Leave *This consumer is for use only by …* unticked.
+
+Keep the client ID and secret for the next step.
+
+### 2. Set configuration
 
 ```bash
+ssh login.toolforge.org
 become xwiki
-cd /data/project/xwiki
-# put this repo here (git clone or upload files)
-python3 -m venv venv
-. venv/bin/activate
-pip install -r requirements.txt
+toolforge envvars create FLASK_SECRET_KEY "$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+toolforge envvars create OAUTH_CLIENT_ID        # paste the client ID when prompted
+toolforge envvars create OAUTH_CLIENT_SECRET    # paste the secret when prompted
+toolforge envvars create XWIKI_ADMINS MdsShakil # comma-separated; these accounts become admins
 ```
 
-### 2) Create database and schema
+### 3. Build and start
+
+If an older version is running, stop it first: `toolforge webservice stop` and `toolforge jobs delete xwiki-rc-consumer`.
 
 ```bash
-# Open ToolsDB
-sql tools
-
-# In the SQL shell:
-CREATE DATABASE xwiki__events;
-USE xwiki__events;
-SOURCE /data/project/xwiki/schema.sql;
-
-# Seed allowed users (must be exact Wikimedia usernames); make at least one admin:
-INSERT INTO allowed_users (username, role) VALUES ('YourWikiUsername', 'admin');
-# Optionally pre-seed a tracked user:
-INSERT INTO tracked_users (username, normalized_username) VALUES ('ExampleUser', 'exampleuser');
+toolforge build start https://github.com/shakil-mdshosen/xwiki
+toolforge webservice buildservice start --mount=none
+toolforge jobs run consumer --image tool-xwiki/tool-xwiki:latest --command consumer --continuous --mount=none
 ```
 
-Your tool account’s `~/.my.cnf` should contain DB credentials. If missing, see Toolforge docs for setting it up.
+Open https://xwiki.toolforge.org, sign in, and add accounts under **Tracked users**. The status pill on the Activity page turns green once the consumer is writing heartbeats.
 
-### 3) Configure environment
-
-Copy `.env.example` to `.env` and fill values:
-- `TOOLSDB_DATABASE=xwiki__events`
-- `MYSQL_CNF_PATH=/data/project/xwiki/.my.cnf`
-- Set a strong `FLASK_SECRET_KEY`.
-- Keep `USER_AGENT` descriptive and include a contact.
-
-### 4) Register a Wikimedia OAuth 2.0 client (Meta-Wiki)
-
-- Register an OAuth2 client (see Wikitech for current UI).
-- Callback/redirect URI:
-  `https://toolforge.org/tool/xwiki/oauth/callback`
-- Scope: `basic` is typically sufficient to identify the username.
-- Put `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET` in `.env`.
-
-Endpoints to verify:
-- Authorization: `https://meta.wikimedia.org/w/rest.php/oauth2/authorize`
-- Token: `https://meta.wikimedia.org/w/rest.php/oauth2/access_token`
-- Profile: `https://meta.wikimedia.org/w/rest.php/oauth2/resource/profile`
-
-### 5) Start the webservice
+### Updating
 
 ```bash
-become xwiki
-cd /data/project/xwiki
-webservice --backend=kubernetes python3.11 start
+toolforge build start https://github.com/shakil-mdshosen/xwiki
+toolforge webservice restart
+toolforge jobs restart consumer
 ```
 
-The Flask app binds to `$PORT` automatically.
+### Checking on it
 
-To restart after changes:
 ```bash
-webservice --backend=kubernetes python3.11 restart
+toolforge jobs logs consumer -f
+toolforge webservice logs -f
+curl https://xwiki.toolforge.org/healthz   # {"state": "live", ...}
 ```
 
-### 6) Run the consumer continuously
+## Configuration
 
-Test interactively first:
-```bash
-webservice --backend=kubernetes python3.11 shell
-. venv/bin/activate
-python consumer.py
-# Ctrl+C to stop
-```
-
-Run as a continuous job:
-```bash
-toolforge-jobs run xwiki-rc-consumer \
-  --image python3.11 \
-  --command '/data/project/xwiki/venv/bin/python /data/project/xwiki/consumer.py' \
-  --continuous
-```
-
-Check status/logs:
-```bash
-toolforge-jobs list
-toolforge-jobs logs xwiki-rc-consumer
-```
-
-### Using the app
-
-- Visit: `https://toolforge.org/tool/xwiki/`
-- Sign in with Wikimedia OAuth2.
-- Only usernames in `allowed_users` may access. Admins can:
-  - Add or remove tracked users in “Manage tracked users”.
-- Events begin accumulating after the consumer is running; historical backfill is not automatic.
-
-## Notes and extensions
-
-- Backfill: If you need past edits, do a temporary backfill using the MediaWiki API per wiki (iterate sitematrix) with throttling; store into `events`.
-- Link building: Events store `server_url`; use it to construct links to diffs/logs on the dashboard.
-- Rate/throughput: The RC stream is high-volume; filtering client-side by a small set of usernames remains efficient.
-- Security: Keep `.env` and secrets under `/data/project/xwiki` with `chmod 600` if desired; do not commit secrets.
+| Variable | Required | Purpose |
+|---|---|---|
+| `FLASK_SECRET_KEY` | yes | Signs sessions. Must be fixed and shared by all web workers. |
+| `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET` | yes | Meta-Wiki OAuth 2.0 client. |
+| `XWIKI_ADMINS` | first run | Usernames granted admin on start-up. Add others from the **Access** page. |
+| `OAUTH_REDIRECT_URI` | no | Overrides the callback URL if it differs from `https://<host>/oauth/callback`. |
+| `TOOLSDB_DATABASE` | no | Defaults to `<TOOL_TOOLSDB_USER>__xwiki`. |
+| `USER_AGENT` | no | Sent to Wikimedia APIs. |
 
 ## Local development
 
-- You can use a local MariaDB and update `TOOLSDB_HOST`/`TOOLSDB_DATABASE`.
-- For OAuth locally, make a separate client with callback `http://localhost:8000/oauth/callback`.
+```bash
+pip install -r requirements.txt
+XWIKI_SQLITE=xwiki.db XWIKI_DEV=1 python consumer.py   # in one terminal
+XWIKI_SQLITE=xwiki.db XWIKI_DEV=1 XWIKI_ADMINS=YourName python app.py
+```
+
+With `XWIKI_DEV=1`, sign in without OAuth at `http://127.0.0.1:8000/dev-login?user=YourName`. Never set it in production.
+
+## Notes
+
+- Events are recorded from the moment an account is tracked; there is no automatic backfill.
+- Usernames are case-sensitive after the first letter, so the tracked-users form checks each name against global accounts on Meta-Wiki.
+- `categorize` events (category membership changes) are skipped as noise.

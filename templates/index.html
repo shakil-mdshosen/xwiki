@@ -1,122 +1,158 @@
-{% extends "layout.html" %}
+{% extends "base.html" %}
+{% block title %}Activity{% endblock %}
 {% block content %}
-<div class="bg-white rounded-lg border p-4 mb-6">
-  <form method="get" class="grid grid-cols-1 md:grid-cols-6 gap-3">
-    <div>
-      <label class="block text-xs text-gray-500 mb-1">Tracked user</label>
-      <select name="user" class="w-full border rounded px-2 py-1">
-        <option value="">All</option>
-        {% for u in tracked_users %}
-          <option value="{{ u }}" {% if selected_user==u %}selected{% endif %}>{{ u }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div>
-      <label class="block text-xs text-gray-500 mb-1">Wiki</label>
-      <select name="wiki" class="w-full border rounded px-2 py-1">
-        <option value="">All</option>
-        {% for w in wikis %}
-          <option value="{{ w }}" {% if wiki==w %}selected{% endif %}>{{ w }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div>
-      <label class="block text-xs text-gray-500 mb-1">Type</label>
-      <select name="type" class="w-full border rounded px-2 py-1">
-        <option value="">All</option>
-        {% for t in types %}
-          <option value="{{ t }}" {% if ev_type==t %}selected{% endif %}>{{ t }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div>
-      <label class="block text-xs text-gray-500 mb-1">From (UTC)</label>
-      <input type="datetime-local" name="from" value="{{ date_from }}" class="w-full border rounded px-2 py-1"/>
-    </div>
-    <div>
-      <label class="block text-xs text-gray-500 mb-1">To (UTC)</label>
-      <input type="datetime-local" name="to" value="{{ date_to }}" class="w-full border rounded px-2 py-1"/>
-    </div>
-    <div class="flex items-end">
-      <button class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Apply</button>
-    </div>
-  </form>
+<div class="page-head">
+  <div>
+    <h1>Activity</h1>
+    <p class="muted">Edits, new pages and log actions by tracked accounts on every Wikimedia wiki.</p>
+  </div>
+  <div class="status {{ status.state }}" title="{% if status.at %}Last heartbeat {{ status.at.strftime('%Y-%m-%d %H:%M:%S') }} UTC{% endif %}">
+    <span class="dot"></span>
+    <span>{{ status.label }}</span>
+    {% if status.state == 'live' and status.rate %}<span class="muted">· {{ '%.0f'|format(status.rate) }} events/s scanned</span>{% endif %}
+    {% if status.state == 'stalled' %}<span class="muted">· last seen <time data-rel datetime="{{ status.at.isoformat() }}Z">{{ status.at.strftime('%H:%M') }}</time></span>{% endif %}
+  </div>
 </div>
 
-<div class="bg-white rounded-lg border">
-  <div class="p-4 border-b flex items-center justify-between">
-    <div>
-      <div class="text-sm text-gray-600">Results</div>
-      <div class="text-xs text-gray-500">Total: {{ total }}, page {{ page }}</div>
-    </div>
-    <div class="flex items-center gap-2">
-      {% if page > 1 %}
-      <a href="{{ page_url(page-1) }}" class="px-3 py-1 border rounded text-sm hover:bg-gray-50">Prev</a>
-      {% endif %}
-      {% if page * page_size < total %}
-      <a href="{{ page_url(page+1) }}" class="px-3 py-1 border rounded text-sm hover:bg-gray-50">Next</a>
-      {% endif %}
-    </div>
-  </div>
+<section class="stats">
+  <div class="stat"><div class="stat-label">Last 24 hours</div><div class="stat-value">{{ '{:,}'.format(stats.day) }}</div><div class="stat-note">actions</div></div>
+  <div class="stat"><div class="stat-label">Last 7 days</div><div class="stat-value">{{ '{:,}'.format(stats.week) }}</div><div class="stat-note">actions</div></div>
+  <div class="stat"><div class="stat-label">Wikis touched</div><div class="stat-value">{{ stats.wikis }}</div><div class="stat-note">in 7 days</div></div>
+  <div class="stat"><div class="stat-label">Tracked accounts</div><div class="stat-value">{{ stats.tracked }}</div><div class="stat-note">{% if role == 'admin' %}<a href="{{ url_for('tracked_users') }}">Manage</a>{% else %}accounts{% endif %}</div></div>
+</section>
 
-  <div class="overflow-x-auto">
-    <table class="min-w-full text-sm">
-      <thead class="bg-gray-50">
-        <tr>
-          <th class="px-3 py-2 text-left">Time (UTC)</th>
-          <th class="px-3 py-2 text-left">Wiki</th>
-          <th class="px-3 py-2 text-left">User</th>
-          <th class="px-3 py-2 text-left">Type</th>
-          <th class="px-3 py-2 text-left">Title</th>
-          <th class="px-3 py-2 text-left">Comment</th>
-          <th class="px-3 py-2 text-left">Links</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y">
-        {% for r in rows %}
-        <tr class="hover:bg-gray-50">
-          <td class="px-3 py-2 whitespace-nowrap">{{ r.timestamp.strftime("%Y-%m-%d %H:%M:%S") if r.timestamp else "" }}</td>
-          <td class="px-3 py-2"><code class="text-xs">{{ r.wiki }}</code></td>
-          <td class="px-3 py-2">{{ r.user }}</td>
-          <td class="px-3 py-2">
-            {{ r.type }}
-            {% if r.log_type %}<span class="text-gray-500">({{ r.log_type }}:{{ r.log_action }})</span>{% endif %}
-            {% if r.minor %}<span class="ml-1 text-xs bg-gray-100 px-1 rounded border">minor</span>{% endif %}
-            {% if r.bot %}<span class="ml-1 text-xs bg-gray-100 px-1 rounded border">bot</span>{% endif %}
-            {% if r.patrolled %}<span class="ml-1 text-xs bg-green-100 px-1 rounded border border-green-300">patrolled</span>{% endif %}
-          </td>
-          <td class="px-3 py-2">{{ r.title }}</td>
-          <td class="px-3 py-2">{{ r.comment or "" }}</td>
-          <td class="px-3 py-2">
-            {% if r.server_url and r.rev_id %}
-              <a class="text-blue-600 hover:underline" target="_blank" rel="noopener"
-                 href="{{ r.server_url }}/wiki/Special:Diff/{{ r.rev_id }}">diff</a>
-            {% elif r.server_url and r.type == 'log' and r.title %}
-              <a class="text-blue-600 hover:underline" target="_blank" rel="noopener"
-                 href="{{ r.server_url }}/wiki/{{ r.title|replace(' ', '_') }}">log</a>
-            {% elif r.server_url and r.title %}
-              <a class="text-blue-600 hover:underline" target="_blank" rel="noopener"
-                 href="{{ r.server_url }}/wiki/{{ r.title|replace(' ', '_') }}">page</a>
-            {% else %}
-              <span class="text-gray-400">n/a</span>
-            {% endif %}
-          </td>
-        </tr>
+<div class="layout">
+  <section class="panel feed-panel">
+    <form class="filters" method="get" data-autosubmit>
+      <label class="search">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/></svg>
+        <input type="search" name="q" value="{{ f.q }}" placeholder="Search titles and summaries" aria-label="Search">
+      </label>
+      <select name="user" aria-label="Account">
+        <option value="">All accounts</option>
+        {% for t in tracked %}<option value="{{ t.username }}" {{ 'selected' if f.user == t.username }}>{{ t.username }}</option>{% endfor %}
+      </select>
+      <select name="wiki" aria-label="Wiki">
+        <option value="">All wikis</option>
+        {% for w in wikis %}<option value="{{ w.wiki }}" {{ 'selected' if f.wiki == w.wiki }}>{{ w.wiki }} ({{ w.n }})</option>{% endfor %}
+      </select>
+      <div class="segmented" role="group" aria-label="Type">
+        <label><input type="radio" name="type" value="" {{ 'checked' if not f.type }}><span>All</span></label>
+        {% for k, v in TYPES.items() %}
+        <label><input type="radio" name="type" value="{{ k }}" {{ 'checked' if f.type == k }}><span>{{ v }}</span></label>
         {% endfor %}
-      </tbody>
-    </table>
-  </div>
+      </div>
+      <div class="dates">
+        <input type="date" name="from" value="{{ f['from'] }}" aria-label="From date">
+        <span class="muted">to</span>
+        <input type="date" name="to" value="{{ f.to }}" aria-label="To date">
+      </div>
+      <noscript><button class="btn" type="submit">Apply</button></noscript>
+      {% if f.values()|select|list %}<a class="clear" href="{{ url_for('index') }}">Clear filters</a>{% endif %}
+    </form>
 
-  <div class="p-4 border-t flex items-center justify-between">
-    <div class="text-xs text-gray-500">Showing page {{ page }} of {{ (total // page_size) + (1 if total % page_size else 0) }}</div>
-    <div class="flex items-center gap-2">
-      {% if page > 1 %}
-      <a href="{{ page_url(page-1) }}" class="px-3 py-1 border rounded text-sm hover:bg-gray-50">Prev</a>
-      {% endif %}
-      {% if page * page_size < total %}
-      <a href="{{ page_url(page+1) }}" class="px-3 py-1 border rounded text-sm hover:bg-gray-50">Next</a>
+    <div class="feed-meta">
+      <span>{{ '{:,}'.format(total) }} result{{ '' if total == 1 else 's' }}</span>
+      {% if pages > 1 %}<span class="muted">Page {{ page }} of {{ pages }}</span>{% endif %}
+    </div>
+
+    {% if not groups %}
+    <div class="empty">
+      <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h4l2 5 4-10 2 5h4"/></svg></div>
+      {% if f.values()|select|list %}
+        <h2>No matching activity</h2>
+        <p class="muted">Try a wider date range or <a href="{{ url_for('index') }}">clear the filters</a>.</p>
+      {% elif not tracked %}
+        <h2>No accounts tracked yet</h2>
+        <p class="muted">{% if role == 'admin' %}<a href="{{ url_for('tracked_users') }}">Add an account</a> and its activity will appear here as it happens.{% else %}An administrator needs to add accounts to track.{% endif %}</p>
+      {% else %}
+        <h2>Waiting for activity</h2>
+        <p class="muted">New actions by tracked accounts appear here within seconds of happening.{% if status.state != 'live' %} The stream consumer isn't running, so nothing is being recorded right now.{% endif %}</p>
       {% endif %}
     </div>
-  </div>
+    {% endif %}
+
+    {% for day, items in groups %}
+    <div class="day">
+      <h3 class="day-label">{{ day|dayname(now) }}</h3>
+      <ol class="feed">
+        {% for r in items %}
+        {% set base = r.server_url %}
+        <li class="item">
+          <span class="kind {{ r.type }}" title="{{ TYPES.get(r.type, r.type) }}">
+            {% if r.type == 'edit' %}<svg viewBox="0 0 20 20"><path d="M4 16l1-4 8-8 3 3-8 8-4 1z"/></svg>
+            {% elif r.type == 'new' %}<svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg>
+            {% else %}<svg viewBox="0 0 20 20"><path d="M5 5h10M5 10h10M5 15h6"/></svg>{% endif %}
+          </span>
+          <div class="item-body">
+            <div class="item-title">
+              {% if r.type == 'log' %}
+                <span class="log-tag">{{ r.log_type }}/{{ r.log_action }}</span>
+              {% endif %}
+              {% if r.title %}<a href="{{ base }}/wiki/{{ r.title|wikilink }}" target="_blank" rel="noopener">{{ r.title }}</a>{% endif %}
+              {% if r.minor %}<span class="flag">m</span>{% endif %}
+              {% if r.bot %}<span class="flag">bot</span>{% endif %}
+            </div>
+            {% if r.comment %}<div class="item-comment">{{ r.comment }}</div>{% endif %}
+            <div class="item-meta">
+              <a class="who" href="{{ link(user=r.user, page=None) }}"><span class="avatar xs" style="--h: {{ r.user|hue }}">{{ r.user|initials }}</span>{{ r.user }}</a>
+              <a class="wiki" href="{{ link(wiki=r.wiki, page=None) }}">{{ r.wiki }}</a>
+              <time data-rel datetime="{{ r.ts.isoformat() }}Z" title="{{ r.ts.strftime('%Y-%m-%d %H:%M:%S') }} UTC">{{ r.ts.strftime('%H:%M') }}</time>
+            </div>
+          </div>
+          <div class="item-side">
+            {% if r.len_new is not none and r.len_old is not none and r.type != 'log' %}
+              {% set delta = r.len_new - r.len_old %}
+              <span class="delta {{ 'pos' if delta > 0 else 'neg' if delta < 0 else 'zero' }}">{{ '%+d'|format(delta) if delta else '0' }}</span>
+            {% elif r.type == 'new' and r.len_new %}
+              <span class="delta pos">+{{ r.len_new }}</span>
+            {% endif %}
+            <div class="actions">
+              {% if r.rev_new and r.rev_old %}<a href="{{ base }}/w/index.php?diff={{ r.rev_new }}&amp;oldid={{ r.rev_old }}" target="_blank" rel="noopener">diff</a>
+              {% elif r.rev_new %}<a href="{{ base }}/w/index.php?oldid={{ r.rev_new }}" target="_blank" rel="noopener">revision</a>{% endif %}
+              {% if r.type == 'log' %}<a href="{{ base }}/wiki/Special:Log?type={{ r.log_type }}&amp;user={{ r.user|wikilink }}&amp;page={{ r.title|wikilink }}" target="_blank" rel="noopener">log</a>
+              {% elif r.title %}<a href="{{ base }}/w/index.php?title={{ r.title|wikilink }}&amp;action=history" target="_blank" rel="noopener">history</a>{% endif %}
+              <a href="{{ base }}/wiki/Special:Contributions/{{ r.user|wikilink }}" target="_blank" rel="noopener">contribs</a>
+            </div>
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+    {% endfor %}
+
+    {% if pages > 1 %}
+    <nav class="pager" aria-label="Pages">
+      {% if page > 1 %}<a class="btn" href="{{ link(page=page-1) }}">← Newer</a>{% else %}<span></span>{% endif %}
+      <span class="muted">{{ page }} / {{ pages }}</span>
+      {% if page < pages %}<a class="btn" href="{{ link(page=page+1) }}">Older →</a>{% else %}<span></span>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
+
+  <aside class="panel side">
+    <div class="side-head">
+      <h2>Tracked accounts</h2>
+      {% if role == 'admin' %}<a class="btn sm" href="{{ url_for('tracked_users') }}">Manage</a>{% endif %}
+    </div>
+    {% if tracked %}
+    <ul class="people">
+      {% for t in tracked %}
+      <li>
+        <a class="person {{ 'active' if f.user == t.username }}" href="{{ link(user='' if f.user == t.username else t.username, page=None) }}">
+          <span class="avatar" style="--h: {{ t.username|hue }}">{{ t.username|initials }}</span>
+          <span class="person-main">
+            <span class="person-name">{{ t.username }}</span>
+            <span class="person-sub">{% if t.last_seen %}active <time data-rel datetime="{{ t.last_seen|asdt }}Z">{{ t.last_seen }}</time>{% else %}no activity recorded{% endif %}</span>
+          </span>
+          <span class="count" title="Actions in the last 7 days">{{ t.week }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted small">No accounts yet.</p>
+    {% endif %}
+  </aside>
 </div>
 {% endblock %}

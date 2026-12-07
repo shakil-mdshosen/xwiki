@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block main_class %}auth{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <span class="brand-mark lg" aria-hidden="true">
+    <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8"/><path d="M9 9l14 14M23 9L9 23"/></svg>
+  </span>
+  <h1>xwiki</h1>
+  <p class="muted">Follow the activity of selected accounts across every Wikimedia wiki, in one place.</p>
+  <a class="btn primary block" href="{{ url_for('login_start', next=next) }}">
+    <svg viewBox="0 0 20 20" aria-hidden="true" class="ico"><circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c2.2 2.2 2.2 12.8 0 15M10 2.5c-2.2 2.2-2.2 12.8 0 15"/></svg>
+    Sign in with Wikimedia
+  </a>
+  <p class="muted small">Access is limited to approved accounts. Signing in only shares your username with this tool.</p>
+</section>
+{% endblock %}
